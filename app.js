@@ -12,6 +12,7 @@ class ClaudeTracker {
         let stored = JSON.parse(localStorage.getItem('claude_settings')) || {};
         stored = this._migrate(stored);
         this.settings = { ...DEFAULT_SETTINGS, ...stored };
+        this._rollCycleForward();
         this._healOrphanHistory();
         this.initElements();
         this.stats = this.calculateStats();
@@ -48,6 +49,38 @@ class ClaudeTracker {
         }
         localStorage.setItem('claude_settings', JSON.stringify(stored));
         return stored;
+    }
+
+    // Weekly cycles repeat at the same local wall-clock time. Given any anchor
+    // (the start the user typed, or a previous cycle), returns the ISO start of the
+    // cycle that contains `now`. Anchors in the future are returned unchanged.
+    // Weeks are added with setDate (not +7*86400000ms) so DST shifts keep the hour.
+    _currentCycleStartISO(anchorISO, now = new Date()) {
+        const anchor = new Date(anchorISO);
+        if (isNaN(anchor) || anchor > now) return anchorISO;
+        const at = weeks => {
+            const d = new Date(anchor);
+            d.setDate(d.getDate() + 7 * weeks);
+            return d;
+        };
+        let k = Math.floor((now - anchor) / (7 * 86400000));
+        while (at(k) > now) k--;
+        while (at(k + 1) <= now) k++;
+        return at(k).toISOString();
+    }
+
+    // Auto-renew: when the stored cycle has ended, advance cycleStart to the current
+    // week. History stays keyed by the old cycleStart (it becomes "Ciclo Anterior"),
+    // and usage restarts at 0 for the new cycle. Returns true if it advanced.
+    _rollCycleForward() {
+        const current = this.settings.cycleStart;
+        if (!current) return false;
+        const rolled = this._currentCycleStartISO(current);
+        if (rolled === current) return false;
+        this.settings.cycleStart = rolled;
+        this.settings.usage = 0;
+        localStorage.setItem('claude_settings', JSON.stringify(this.settings));
+        return true;
     }
 
     _sameLocalDay(isoA, isoB) {
@@ -364,8 +397,10 @@ class ClaudeTracker {
 
     saveSettings() {
         const cycleStartInput = this.inCycleStart.value;
+        // An older start date is just the anchor: normalize to the current week so
+        // entering e.g. "3 Sundays ago" keeps today's usage/history intact.
         const newCycleStart = cycleStartInput
-            ? new Date(cycleStartInput).toISOString()
+            ? this._currentCycleStartISO(new Date(cycleStartInput).toISOString())
             : null;
         const oldCycleStart = this.settings.cycleStart;
         // Same local day = correcting the start time of the same cycle, not a new cycle:
@@ -393,6 +428,11 @@ class ClaudeTracker {
     }
 
     update() {
+        if (this._rollCycleForward()) {
+            this._syncCycleStartInput();
+            this.slider.value = this.settings.usage;
+            this.sliderVal.innerText = `${this.settings.usage}%`;
+        }
         this.stats = this.calculateStats();
         this.updateUI();
         this.updateChart();
