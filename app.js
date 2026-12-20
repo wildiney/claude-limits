@@ -183,7 +183,7 @@ class ClaudeTracker {
 
     initElements() {
         this.slider = document.getElementById('usage-slider');
-        this.sliderVal = document.getElementById('slider-val');
+        this.usageInput = document.getElementById('usage-input');
         this.currentUsageVal = document.getElementById('current-usage-val');
         this.idealUsageVal = document.getElementById('ideal-usage-val');
         this.progressCircle = document.getElementById('progress-circle');
@@ -209,7 +209,7 @@ class ClaudeTracker {
         this.inWorkStart.value = this.settings.workStart;
         this.inWorkEnd.value = this.settings.workEnd;
         this.slider.value = this.settings.usage;
-        this.sliderVal.innerText = `${this.settings.usage}%`;
+        this.usageInput.value = this.settings.usage;
         this._syncToggleVisual(this.settings.darkMode);
     }
 
@@ -283,11 +283,31 @@ class ClaudeTracker {
     addEventListeners() {
         this.slider.addEventListener('input', (e) => {
             const val = e.target.value;
-            this.sliderVal.innerText = `${val}%`;
+            this.usageInput.value = val;
             this.settings.usage = parseInt(val);
             this.saveUsage();
             this.updateUI();
         });
+
+        // Numeric input: arrows (and ArrowUp/ArrowDown via native spinner) give precise ±1 steps
+        const applyInputValue = (e, normalize) => {
+            const raw = parseInt(this.usageInput.value, 10);
+            if (isNaN(raw)) {
+                if (normalize) this.usageInput.value = this.settings.usage;
+                return;
+            }
+            const val = Math.min(100, Math.max(0, raw));
+            if (normalize) this.usageInput.value = val;
+            if (val === this.settings.usage) return;
+            this.slider.value = val;
+            this.settings.usage = val;
+            this.saveUsage();
+            this.updateUI();
+        };
+        this.usageInput.addEventListener('input', (e) => applyInputValue(e, false));
+        this.usageInput.addEventListener('change', (e) => applyInputValue(e, true));
+        this.usageInput.addEventListener('blur', (e) => applyInputValue(e, true));
+        this.usageInput.addEventListener('focus', () => this.usageInput.select());
 
         this.btnSettings.addEventListener('click', () => {
             this._syncCycleStartInput();
@@ -312,7 +332,7 @@ class ClaudeTracker {
             if (cycleStart === this.settings.cycleStart && dayIndex === currentDayIndex) {
                 this.settings.usage = value;
                 this.slider.value = value;
-                this.sliderVal.innerText = `${value}%`;
+                this.usageInput.value = value;
                 localStorage.setItem('claude_settings', JSON.stringify(this.settings));
             }
             this.updateHistory(cycleStart, dayIndex, value);
@@ -415,7 +435,7 @@ class ClaudeTracker {
         if (cycleChanged) {
             this.settings.usage = 0;
             this.slider.value = 0;
-            this.sliderVal.innerText = '0%';
+            this.usageInput.value = 0;
         }
 
         if (newCycleStart) this.settings.cycleStart = newCycleStart;
@@ -431,7 +451,7 @@ class ClaudeTracker {
         if (this._rollCycleForward()) {
             this._syncCycleStartInput();
             this.slider.value = this.settings.usage;
-            this.sliderVal.innerText = `${this.settings.usage}%`;
+            this.usageInput.value = this.settings.usage;
         }
         this.stats = this.calculateStats();
         this.updateUI();
